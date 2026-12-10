@@ -1,0 +1,27 @@
+name: Buat APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Buat aplikasi
+        run: |
+          flutter create --platforms=android --org com.pemupuk mobil_penyiram
+          cp main.dart mobil_penyiram/lib/main.dart
+          cd mobil_penyiram
+          flutter pub add webview_flutter
+          MANIFEST=android/app/src/main/AndroidManifest.xml
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application\n        android:usesCleartextTraffic="true"|' $MANIFEST
+          sed -i 's|android:label="mobil_penyiram"|android:label="Mobil Penyiram"|' $MANIFEST
+          flutter build apk --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobil-penyiram
+          path: mobil_penyiram/build/app/outputs/flutter-apk/app-release.apk
