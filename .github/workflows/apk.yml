@@ -15,10 +15,11 @@ jobs:
         run: |
           flutter create --platforms=android --org com.pemupuk mobil_penyiram
           cp main.dart mobil_penyiram/lib/main.dart
+          cp MainActivity.kt "$(find mobil_penyiram/android/app/src/main -name MainActivity.kt)"
           cd mobil_penyiram
           flutter pub add webview_flutter
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <application\n        android:usesCleartextTraffic="true"|' $MANIFEST
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application\n        android:usesCleartextTraffic="true"|' $MANIFEST
           sed -i 's|android:label="mobil_penyiram"|android:label="Mobil Penyiram"|' $MANIFEST
           flutter build apk --release
       - uses: actions/upload-artifact@v4
