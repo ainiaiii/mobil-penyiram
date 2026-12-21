@@ -7,6 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 
 const String alamatMobil = 'http://192.168.4.1';
+// Harus sama dengan SOIL_CLOUD_URL di include/soil_monitor_config.h
+const String alamatInternet = 'https://ntfy.sh/mobil-penyiram-dde1aa2f5691';
+// Data internet yang lebih lama dari ini dianggap tidak berlaku
+const Duration batasDataLama = Duration(minutes: 30);
 const MethodChannel kanalNotif = MethodChannel('mobil_penyiram/notif');
 
 void main() {
@@ -30,14 +34,19 @@ class HalamanUtama extends StatefulWidget {
 
 class _HalamanUtamaState extends State<HalamanUtama> {
   int halaman = 0; // 0 = Pantau, 1 = Remote
-  Map<String, dynamic>? data; // null = mobil tidak terhubung
+  Map<String, dynamic>? mobil; // null = tidak di WiFi mobil
+  Map<String, dynamic>? tanahInternet; // data terakhir dari alat tanah
+  DateTime? waktuTanah;
+  bool internetAktif = false;
+  bool sedangMemeriksaInternet = false;
   bool sedangMemeriksa = false;
   bool sudahNotifKering = false;
   bool sudahNotifRisiko = false;
 
   late final WebViewController remote;
   bool remoteGagal = false;
-  Timer? timer;
+  Timer? timerMobil;
+  Timer? timerInternet;
 
   @override
   void initState() {
@@ -55,12 +64,17 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
     mintaIzin();
     periksaMobil();
-    timer = Timer.periodic(const Duration(seconds: 3), (_) => periksaMobil());
+    periksaInternet();
+    timerMobil =
+        Timer.periodic(const Duration(seconds: 3), (_) => periksaMobil());
+    timerInternet =
+        Timer.periodic(const Duration(seconds: 30), (_) => periksaInternet());
   }
 
   @override
   void dispose() {
-    timer?.cancel();
+    timerMobil?.cancel();
+    timerInternet?.cancel();
     super.dispose();
   }
 
@@ -101,15 +115,18 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     ));
   }
 
-  // ================== DATA DARI MOBIL ==================
+  // ================== AMBIL DATA ==================
 
-  Future<Map<String, dynamic>> ambilStatus() async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 2);
+  Future<String> ambilTeks(String alamat) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
     try {
-      final request = await client.getUrl(Uri.parse('$alamatMobil/status'));
+      final request = await client.getUrl(Uri.parse(alamat));
       final response = await request.close();
       final isi = await response.transform(utf8.decoder).join();
-      return jsonDecode(isi) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        throw HttpException('HTTP ${response.statusCode}');
+      }
+      return isi;
     } finally {
       client.close(force: true);
     }
@@ -120,32 +137,90 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     sedangMemeriksa = true;
     Map<String, dynamic>? baru;
     try {
-      baru = await ambilStatus().timeout(const Duration(seconds: 5));
+      final isi = await ambilTeks('$alamatMobil/status')
+          .timeout(const Duration(seconds: 5));
+      baru = jsonDecode(isi) as Map<String, dynamic>;
     } catch (_) {
-      baru = null; // mobil mati atau HP belum di WiFi mobil
+      baru = null; // wajar: HP sedang tidak memakai WiFi mobil
     }
     sedangMemeriksa = false;
     if (!mounted) return;
 
-    setState(() => data = baru);
-    if (baru == null) return;
-    if (remoteGagal) muatUlangRemote();
-    periksaPeringatan(baru);
+    setState(() => mobil = baru);
+    if (baru != null && remoteGagal) muatUlangRemote();
+    periksaPeringatan();
   }
 
+  /// Membaca kiriman terakhir alat tanah lewat internet.
+  Future<void> periksaInternet() async {
+    if (sedangMemeriksaInternet) return;
+    sedangMemeriksaInternet = true;
+    bool aktif = false;
+    Map<String, dynamic>? tanah;
+    DateTime? waktu;
+    try {
+      final isi = await ambilTeks('$alamatInternet/json?poll=1&since=12h')
+          .timeout(const Duration(seconds: 25));
+      aktif = true;
+      for (final baris in const LineSplitter().convert(isi)) {
+        try {
+          final pesan = jsonDecode(baris) as Map<String, dynamic>;
+          if (pesan['event'] != 'message') continue;
+          final nilai =
+              jsonDecode(pesan['message'] as String) as Map<String, dynamic>;
+          if (nilai['soil'] is! num) continue;
+          tanah = nilai;
+          waktu = DateTime.fromMillisecondsSinceEpoch(
+              (pesan['time'] as int) * 1000);
+        } catch (_) {
+          continue; // bukan kiriman alat tanah
+        }
+      }
+    } catch (e) {
+      debugPrint('Internet gagal: $e');
+    }
+    sedangMemeriksaInternet = false;
+    if (!mounted) return;
+
+    setState(() {
+      internetAktif = aktif;
+      if (tanah != null) {
+        tanahInternet = tanah;
+        waktuTanah = waktu;
+      }
+    });
+    periksaPeringatan();
+  }
+
+  bool get dataInternetBaru {
+    final waktu = waktuTanah;
+    return waktu != null && DateTime.now().difference(waktu) < batasDataLama;
+  }
+
+  /// Kelembapan tanah: utamakan alat tanah lewat internet, lalu dari mobil.
+  num? get persenTanah => dataInternetBaru
+      ? tanahInternet!['soil'] as num
+      : mobil?['soil'] as num?;
+
+  bool get tanahKering => dataInternetBaru
+      ? tanahInternet!['dry'] == true
+      : mobil?['soilDry'] == true;
+
   /// Notifikasi dikirim sekali setiap kali kondisi berubah menjadi bahaya.
-  void periksaPeringatan(Map<String, dynamic> d) {
-    final tanah = d['soil'];
-    if (tanah != null) {
-      final kering = d['soilDry'] == true;
+  void periksaPeringatan() {
+    final persen = persenTanah;
+    if (persen != null) {
+      final kering = tanahKering;
       if (kering && !sudahNotifKering) {
-        kirimNotif(1, 'Tanah kering $tanah%',
-            'Tanaman perlu disiram. Buka aplikasi untuk menjalankan mobil.');
+        kirimNotif(1, 'Tanah kering $persen%',
+            'Tanaman perlu disiram. Sambungkan ke WiFi mobil untuk menyiram.');
       }
       sudahNotifKering = kering;
     }
 
-    final risiko = d['riskAlert'] == true;
+    final m = mobil;
+    if (m == null) return;
+    final risiko = m['riskAlert'] == true;
     if (risiko && !sudahNotifRisiko) {
       kirimNotif(2, 'Risiko jamur/hama tinggi',
           'Udara lembap dan hangat sudah bertahan lama. Periksa daun tanaman.');
@@ -197,8 +272,8 @@ class _HalamanUtamaState extends State<HalamanUtama> {
           const Icon(Icons.wifi_off, size: 56, color: Colors.grey),
           const SizedBox(height: 12),
           const Text(
-            'Mobil tidak terhubung.\n'
-            'Sambungkan HP ke WiFi Mobil-Pemupuk.',
+            'Untuk menyiram, sambungkan HP\n'
+            'ke WiFi Mobil-Pemupuk.',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
@@ -212,23 +287,31 @@ class _HalamanUtamaState extends State<HalamanUtama> {
   }
 
   String angka(String kunci, String satuan) {
-    final nilai = data?[kunci];
+    final nilai = mobil?[kunci];
     return nilai == null ? '--' : '$nilai$satuan';
   }
 
+  String keteranganWaktu() {
+    final waktu = waktuTanah;
+    if (waktu == null) return 'Belum ada kiriman dari alat tanah';
+    final menit = DateTime.now().difference(waktu).inMinutes;
+    if (menit < 1) return 'Data tanah: baru saja';
+    if (menit < 60) return 'Data tanah: $menit menit lalu';
+    return 'Data tanah: ${menit ~/ 60} jam lalu';
+  }
+
   Widget halamanPantau() {
-    final d = data;
-    final kering = d?['soilDry'] == true;
+    final m = mobil;
+    final persen = persenTanah;
 
     String status;
     Color warna;
-    if (d == null) {
-      status = 'Mobil tidak terhubung';
+    if (persen == null) {
+      status = internetAktif || m != null
+          ? 'Belum ada data dari alat tanah'
+          : 'Tidak ada internet';
       warna = Colors.blueGrey;
-    } else if (d['soil'] == null) {
-      status = 'Sensor tanah tidak terbaca';
-      warna = Colors.blueGrey;
-    } else if (kering) {
+    } else if (tanahKering) {
       status = 'KERING - perlu disiram';
       warna = const Color(0xFFC62828);
     } else {
@@ -255,7 +338,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
               const Text('Kelembapan tanah',
                   style: TextStyle(color: Colors.white, fontSize: 16)),
               Text(
-                angka('soil', '%'),
+                persen == null ? '--' : '$persen%',
                 style: const TextStyle(
                     color: Colors.white,
                     fontSize: 64,
@@ -273,14 +356,26 @@ class _HalamanUtamaState extends State<HalamanUtama> {
           ),
         ),
         const SizedBox(height: 12),
-        if (d == null)
-          const Padding(
-            padding: EdgeInsets.only(bottom: 12),
-            child: Text(
-              'Nyalakan mobil, lalu sambungkan HP ke WiFi Mobil-Pemupuk.',
-              textAlign: TextAlign.center,
-            ),
+        Card(
+          child: Column(
+            children: [
+              ListTile(
+                leading: const Icon(Icons.public),
+                title: const Text('Internet'),
+                subtitle: Text(keteranganWaktu()),
+                trailing: Text(internetAktif ? 'Terhubung' : 'Terputus'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.directions_car),
+                title: const Text('Mobil'),
+                subtitle: const Text('Hanya perlu saat menyiram'),
+                trailing: Text(m != null ? 'Terhubung' : 'Tidak terhubung'),
+              ),
+            ],
           ),
+        ),
+        const SizedBox(height: 12),
+        if (m != null)
         Card(
           child: Column(
             children: [
@@ -298,9 +393,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                 leading: const Icon(Icons.bug_report),
                 title: const Text('Risiko jamur/hama'),
                 trailing: Text(
-                  d == null || d['temp'] == null
+                  m['temp'] == null
                       ? '--'
-                      : d['riskAlert'] == true
+                      : m['riskAlert'] == true
                           ? 'TINGGI'
                           : 'Aman',
                   style: gayaNilai,
