@@ -13,6 +13,7 @@ jobs:
           channel: stable
       - name: Buat aplikasi
         run: |
+          exec > >(tee "$GITHUB_WORKSPACE/log.txt") 2>&1
           flutter create --platforms=android --org com.pemupuk mobil_penyiram
           cp main.dart mobil_penyiram/lib/main.dart
           cp MainActivity.kt "$(find mobil_penyiram/android/app/src/main -name MainActivity.kt)"
@@ -40,6 +41,13 @@ jobs:
           # Daftar kesalahan kode (bila ada) muncul jelas di sini
           flutter analyze lib/main.dart --no-fatal-infos --no-fatal-warnings
           flutter build apk --release
+      - name: Laporkan error
+        if: failure()
+        run: |
+          sed 's/\x1b\[[0-9;]*m//g' log.txt > bersih.txt
+          grep -E "error •|Error:|^e: |What went wrong|Could not|Because |version solving failed" bersih.txt | head -150 > ringkas.txt || true
+          [ -s ringkas.txt ] || tail -n 80 bersih.txt > ringkas.txt
+          python3 -c "t=open('ringkas.txt',errors='replace').read()[:60000]; print('::error title=Daftar error::'+t.replace('%','%25').replace('\r','').replace('\n','%0A'))"
       - uses: actions/upload-artifact@v4
         with:
           name: mobil-penyiram
