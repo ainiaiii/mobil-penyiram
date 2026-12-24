@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.Context
@@ -31,7 +32,7 @@ import java.util.Locale
 
 // Harus sama dengan alamatInternet di main.dart dan SOIL_CLOUD_URL di ESP32-C3
 const val ALAMAT_INTERNET = "https://ntfy.sh/mobil-penyiram-dde1aa2f5691"
-const val KANAL_PERINGATAN = "peringatan_tanaman"
+const val KANAL_PERINGATAN = "peringatan_tanaman_v2" // kanal baru: pop-up penting
 const val KANAL_PANTAU = "pantau_tanah"
 const val ID_KERING = 1
 const val ID_PANTAU = 100
@@ -40,7 +41,10 @@ fun buatKanalNotif(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     manager.createNotificationChannel(
-        NotificationChannel(KANAL_PERINGATAN, "Peringatan tanaman", NotificationManager.IMPORTANCE_HIGH)
+        NotificationChannel(KANAL_PERINGATAN, "Peringatan tanaman", NotificationManager.IMPORTANCE_HIGH).apply {
+            enableVibration(true)
+            description = "Tanah kering / tanah kembali aman"
+        }
     )
     manager.createNotificationChannel(
         NotificationChannel(KANAL_PANTAU, "Pemantauan tanah", NotificationManager.IMPORTANCE_LOW)
@@ -67,6 +71,10 @@ fun buatNotif(
         @Suppress("DEPRECATION")
         Notification.Builder(context)
     }
+    if (!tetap) {
+        @Suppress("DEPRECATION")
+        builder.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL)
+    }
     return builder
         .setSmallIcon(ikon)
         .setContentTitle(judul)
@@ -76,6 +84,68 @@ fun buatNotif(
         .setOngoing(tetap)
         .setAutoCancel(!tetap)
         .build()
+}
+
+/**
+ * Satu-satunya tempat notifikasi tanah dibuat, dipakai oleh aplikasi (main.dart) dan
+ * layanan latar belakang. Pop-up hanya muncul saat status berubah (aman <-> kering),
+ * jadi tidak dobel walau keduanya menerima data yang sama.
+ */
+object PenjagaNotif {
+    @Synchronized
+    fun tanah(context: Context, persen: Int, kering: Boolean, waktu: Long) {
+        if (System.currentTimeMillis() - waktu > 30 * 60 * 1000) return // data lama
+        val pref = context.getSharedPreferences("pantau_tanah", Context.MODE_PRIVATE)
+        if (waktu < pref.getLong("waktuNotif", 0)) return // sudah ada data yang lebih baru
+        val sebelumnya = pref.getInt("statusNotif", -1) // -1 belum tahu, 0 aman, 1 kering
+        val sekarang = if (kering) 1 else 0
+        pref.edit().putInt("statusNotif", sekarang).putLong("waktuNotif", waktu).apply()
+        if (sebelumnya == sekarang) return
+        if (sebelumnya == -1 && !kering) return // pertama kali dan aman: tidak perlu pop-up
+
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!manager.areNotificationsEnabled()) return
+        val notif = if (kering) {
+            buatNotif(
+                context, KANAL_PERINGATAN, "Tanah kering $persen%",
+                "Tanaman perlu disiram. Buka BU TANI untuk menyalakan mobil penyiram.",
+                android.R.drawable.ic_dialog_alert
+            )
+        } else {
+            buatNotif(
+                context, KANAL_PERINGATAN, "Tanah sudah lembap $persen%",
+                "Kondisi tanah aman, tidak perlu disiram.",
+                android.R.drawable.ic_dialog_info
+            )
+        }
+        manager.notify(ID_KERING, notif)
+    }
+}
+
+/**
+ * Riwayat kelembapan tanah di memori HP (untuk grafik & ekspor data), ditulis oleh
+ * layanan latar belakang. Satu baris: waktu(ms),persen,adc,kering(1/0)
+ */
+object RiwayatTanah {
+    const val NAMA = "riwayat_tanah.csv"
+
+    @Synchronized
+    fun tambah(context: Context, waktu: Long, persen: Int, adc: Int, kering: Boolean) {
+        try {
+            val berkas = File(context.filesDir, NAMA)
+            berkas.appendText("$waktu,$persen,$adc,${if (kering) 1 else 0}\n")
+            if (berkas.length() > 600_000) {
+                // simpan 35 hari terakhir saja
+                val batas = System.currentTimeMillis() - 35L * 24 * 60 * 60 * 1000
+                val sisa = berkas.readLines().filter {
+                    (it.substringBefore(',').toLongOrNull() ?: 0L) >= batas
+                }
+                berkas.writeText(sisa.joinToString("\n", postfix = "\n"))
+            }
+        } catch (e: Exception) {
+            // memori penuh: riwayat dilewati
+        }
+    }
 }
 
 // Menampilkan notifikasi HP atas permintaan main.dart dan menyalakan pemantauan latar belakang
@@ -116,29 +186,44 @@ class MainActivity : FlutterActivity() {
                             .setType("text/plain")
                             .putExtra(Intent.EXTRA_SUBJECT, "Laporan BU TANI")
                             .putExtra(Intent.EXTRA_TEXT, call.argument<String>("teks") ?: "")
-                        startActivity(Intent.createChooser(kirim, "Kirim laporan lewat"))
+                        bukaLangsung(kirim, call.argument<String>("paket"), "Kirim laporan lewat")
+                        result.success(null)
+                    }
+                    "tanah" -> {
+                        PenjagaNotif.tanah(
+                            this,
+                            call.argument<Int>("persen") ?: 0,
+                            call.argument<Boolean>("kering") ?: false,
+                            (call.argument<Number>("waktu") ?: 0).toLong()
+                        )
                         result.success(null)
                     }
                     "folderCache" -> result.success(cacheDir.absolutePath)
+                    "folderData" -> result.success(filesDir.absolutePath)
                     "bagikanBerkas", "bukaBerkas" -> {
-                        // Laporan PDF buatan main.dart: dikirim (WhatsApp, email, dll.) atau dibuka
+                        // Berkas buatan main.dart (laporan PDF, ekspor CSV/Excel): dikirim atau dibuka.
+                        // "paket" = aplikasi tujuan langsung (WhatsApp, Gmail, Drive); kosong = pilih sendiri
                         try {
                             val berkas = File(call.argument<String>("path") ?: "")
+                            val jenis = call.argument<String>("jenis") ?: "application/pdf"
                             val uri = FileProvider.getUriForFile(this, "$packageName.berkas", berkas)
-                            val intent = if (call.method == "bagikanBerkas") {
+                            if (call.method == "bagikanBerkas") {
                                 val kirim = Intent(Intent.ACTION_SEND)
-                                    .setType("application/pdf")
+                                    .setType(jenis)
                                     .putExtra(Intent.EXTRA_STREAM, uri)
-                                    .putExtra(Intent.EXTRA_SUBJECT, "Laporan BU TANI")
+                                    .putExtra(Intent.EXTRA_SUBJECT, call.argument<String>("judul") ?: "Laporan BU TANI")
+                                    // pesan pengantar: jadi keterangan PDF di WhatsApp / isi email
+                                    .putExtra(Intent.EXTRA_TEXT, call.argument<String>("teks") ?: "")
                                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                kirim.clipData = ClipData.newRawUri("Laporan BU TANI", uri)
-                                Intent.createChooser(kirim, "Kirim laporan PDF lewat")
+                                kirim.clipData = ClipData.newRawUri(berkas.name, uri)
+                                bukaLangsung(kirim, call.argument<String>("paket"), "Kirim berkas lewat")
                             } else {
-                                Intent(Intent.ACTION_VIEW)
-                                    .setDataAndType(uri, "application/pdf")
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                startActivity(
+                                    Intent(Intent.ACTION_VIEW)
+                                        .setDataAndType(uri, jenis)
+                                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                )
                             }
-                            startActivity(intent)
                             result.success(true)
                         } catch (e: Exception) {
                             // misalnya tidak ada aplikasi pembaca PDF
@@ -148,6 +233,23 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /** Buka aplikasi tujuan langsung; bila tidak terpasang, tampilkan pilihan aplikasi. */
+    private fun bukaLangsung(intent: Intent, paket: String?, judulPilihan: String) {
+        if (!paket.isNullOrEmpty()) {
+            // WhatsApp biasa dulu, lalu WhatsApp Business
+            val daftar = if (paket == "com.whatsapp") listOf("com.whatsapp", "com.whatsapp.w4b") else listOf(paket)
+            for (p in daftar) {
+                try {
+                    startActivity(Intent(intent).setPackage(p))
+                    return
+                } catch (e: ActivityNotFoundException) {
+                    // belum terpasang: coba berikutnya
+                }
+            }
+        }
+        startActivity(Intent.createChooser(intent, judulPilihan))
     }
 
     // Android 13 ke atas wajib meminta izin notifikasi
@@ -280,35 +382,23 @@ class PantauTanahService : Service() {
         }
         if (!nilai.has("soil")) return
 
+        val pref = getSharedPreferences("pantau_tanah", Context.MODE_PRIVATE)
+        pref.edit().putString("idTerakhir", pesan.optString("id")).apply()
+        // kiriman mode kalibrasi (angka ADC untuk layar Kalibrasi): bukan data pemantauan
+        if (nilai.optBoolean("kal")) return
+
         val persen = nilai.optInt("soil")
         val kering = nilai.optBoolean("dry")
         val waktu = pesan.optLong("time") * 1000
         val dataBaru = System.currentTimeMillis() - waktu < 30 * 60 * 1000
-
-        val pref = getSharedPreferences("pantau_tanah", Context.MODE_PRIVATE)
-        val sebelumnyaKering = pref.getBoolean("kering", false)
-        pref.edit()
-            .putString("idTerakhir", pesan.optString("id"))
-            .putBoolean("kering", kering)
-            .apply()
+        RiwayatTanah.tambah(this, waktu, persen, nilai.optInt("raw"), kering)
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val jam = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(waktu))
         val keadaan = if (kering) "KERING, perlu disiram" else "aman"
         manager.notify(ID_PANTAU, notifPantau("Tanah $persen% ($keadaan) - pukul $jam"))
 
-        if (kering && !sebelumnyaKering && dataBaru) {
-            manager.notify(
-                ID_KERING,
-                buatNotif(
-                    this,
-                    KANAL_PERINGATAN,
-                    "Tanah kering $persen%",
-                    "Tanaman perlu disiram. Sambungkan ke WiFi mobil untuk menyiram.",
-                    android.R.drawable.ic_dialog_alert
-                )
-            )
-        }
+        if (dataBaru) PenjagaNotif.tanah(this, persen, kering, waktu)
     }
 }
 
