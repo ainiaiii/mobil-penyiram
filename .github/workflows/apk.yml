@@ -16,11 +16,26 @@ jobs:
           flutter create --platforms=android --org com.pemupuk mobil_penyiram
           cp main.dart mobil_penyiram/lib/main.dart
           cp MainActivity.kt "$(find mobil_penyiram/android/app/src/main -name MainActivity.kt)"
+          cp ikon.png ikon_depan.png mobil_penyiram/
           cd mobil_penyiram
           flutter pub add webview_flutter
+          # Pembuat laporan PDF
+          flutter pub add pdf
+          # Berbagi berkas PDF (FileProvider)
+          mkdir -p android/app/src/main/res/xml
+          printf '<?xml version="1.0" encoding="utf-8"?>\n<paths>\n    <cache-path name="laporan" path="."/>\n</paths>\n' > android/app/src/main/res/xml/berkas.xml
+          for f in android/app/build.gradle.kts android/app/build.gradle; do
+            if [ -f "$f" ]; then printf '\ndependencies {\n    implementation("androidx.core:core:1.13.1")\n}\n' >> "$f"; fi
+          done
+          # Ikon aplikasi BU TANI dari ikon.png dan ikon_depan.png
+          flutter pub add dev:flutter_launcher_icons
+          printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "ikon.png"\n  adaptive_icon_background: "#0F9D8F"\n  adaptive_icon_foreground: "ikon_depan.png"\n' > flutter_launcher_icons.yaml
+          dart run flutter_launcher_icons
           MANIFEST=android/app/src/main/AndroidManifest.xml
-          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <application\n        android:usesCleartextTraffic="true"|' $MANIFEST
-          sed -i 's|android:label="mobil_penyiram"|android:label="Mobil Penyiram"|' $MANIFEST
+          sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>\n    <application\n        android:usesCleartextTraffic="true"|' $MANIFEST
+          sed -i 's|</application>|    <service android:name="com.pemupuk.mobil_penyiram.PantauTanahService" android:exported="false" android:foregroundServiceType="specialUse">\n            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Memantau kelembapan tanah dan memberi peringatan tanah kering"/>\n        </service>\n        <receiver android:name="com.pemupuk.mobil_penyiram.MulaiSaatNyala" android:exported="true">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED"/>\n            </intent-filter>\n        </receiver>\n        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.berkas" android:exported="false" android:grantUriPermissions="true">\n            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/berkas"/>\n        </provider>\n    </application>|' $MANIFEST
+          sed -i 's|android:label="mobil_penyiram"|android:label="BU TANI"|' $MANIFEST
+          cat $MANIFEST
           flutter build apk --release
       - uses: actions/upload-artifact@v4
         with:
