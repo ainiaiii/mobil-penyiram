@@ -58,6 +58,8 @@ class AplikasiBuTani extends StatelessWidget {
   Widget build(BuildContext context) {
     final dasar = ThemeData(
       useMaterial3: true,
+      // Huruf Plus Jakarta Sans untuk seluruh aplikasi
+      fontFamily: GoogleFonts.plusJakartaSans().fontFamily,
       colorScheme: ColorScheme.fromSeed(
           seedColor: warnaHijauTua, primary: warnaHijauTua),
       scaffoldBackgroundColor: warnaLatar,
@@ -66,8 +68,8 @@ class AplikasiBuTani extends StatelessWidget {
       title: 'BU TANI',
       debugShowCheckedModeBanner: false,
       theme: dasar.copyWith(
-        textTheme: GoogleFonts.plusJakartaSansTextTheme(dasar.textTheme)
-            .apply(bodyColor: warnaTeks, displayColor: warnaTeks),
+        textTheme:
+            dasar.textTheme.apply(bodyColor: warnaTeks, displayColor: warnaTeks),
         snackBarTheme:
             const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       ),
