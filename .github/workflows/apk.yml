@@ -91,10 +91,11 @@ jobs:
               b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
               if b and kata.lower() in teks.lower():
                   x1, y1, x2, y2 = map(int, b.groups())
-                  hasil.append((y2, (x1 + x2) // 2, (y1 + y2) // 2, len(teks)))
+                  pas = 0 if teks.strip().lower() == kata.lower() else 1
+                  hasil.append((pas, y2, (x1 + x2) // 2, (y1 + y2) // 2))
           if hasil:
-              hasil.sort(key=lambda h: (-h[0], h[3]))
-              print(hasil[0][1], hasil[0][2])
+              hasil.sort(key=lambda h: (h[0], -h[1]))
+              print(hasil[0][2], hasil[0][3])
           PY
           )
             [ -n "$XY" ] && adb shell input tap $XY
