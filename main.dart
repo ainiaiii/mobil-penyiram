@@ -51,6 +51,44 @@ void main() {
   runApp(const AplikasiBuTani());
 }
 
+/// Mengecilkan seluruh tampilan agar pas di layar HP yang sempit:
+/// aplikasi disusun seolah lebar layar ~430 titik lalu diperkecil sesuai HP.
+/// Ukuran huruf dari pengaturan HP juga dibatasi agar susunan tidak berantakan.
+class SkalaLayar extends StatelessWidget {
+  const SkalaLayar({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final mq = MediaQuery.of(context);
+    if (mq.size.width <= 0 || mq.size.height <= 0) return child;
+    final skala = (mq.size.width / 430).clamp(0.78, 1.0);
+    final ukuran = mq.size / skala;
+    return SizedBox.expand(
+      child: FittedBox(
+        fit: BoxFit.fill,
+        alignment: Alignment.topLeft,
+        child: SizedBox(
+          width: ukuran.width,
+          height: ukuran.height,
+          child: MediaQuery(
+            data: mq.copyWith(
+              size: ukuran,
+              padding: mq.padding / skala,
+              viewPadding: mq.viewPadding / skala,
+              viewInsets: mq.viewInsets / skala,
+              systemGestureInsets: mq.systemGestureInsets / skala,
+              devicePixelRatio: mq.devicePixelRatio * skala,
+              textScaler: mq.textScaler.clamp(maxScaleFactor: 1.0),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class AplikasiBuTani extends StatelessWidget {
   const AplikasiBuTani({super.key});
 
@@ -73,6 +111,7 @@ class AplikasiBuTani extends StatelessWidget {
         snackBarTheme:
             const SnackBarThemeData(behavior: SnackBarBehavior.floating),
       ),
+      builder: (context, child) => SkalaLayar(child: child!),
       home: const HalamanUtama(),
     );
   }
@@ -1292,7 +1331,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   Widget kartu({
     required Widget child,
-    EdgeInsets padding = const EdgeInsets.all(18),
+    EdgeInsets padding = const EdgeInsets.all(15),
     Color warna = Colors.white,
     VoidCallback? onTap,
     VoidCallback? onLongPress,
@@ -1397,7 +1436,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     return Opacity(
       opacity: aksi == null ? 0.4 : 1,
       child: Container(
-        height: 58,
+        height: 50,
         decoration: BoxDecoration(
           color: warna,
           borderRadius: BorderRadius.circular(20),
@@ -1424,7 +1463,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   Widget tombolGaris(String teks, IconData ikon, VoidCallback aksi) {
     return Container(
-      height: 58,
+      height: 50,
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(20),
@@ -1458,7 +1497,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   /// Kepala halaman berwarna dengan tepi bawah bergelombang.
   Widget kepalaGelombang(
-      {required List<Color> warna, required Widget child, double gelombang = 30}) {
+      {required List<Color> warna, required Widget child, double gelombang = 24}) {
     final atas = MediaQuery.of(context).padding.top;
     return Stack(
       children: [
@@ -1481,7 +1520,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                   colors: warna,
                 ),
               ),
-              padding: EdgeInsets.fromLTRB(20, atas + 16, 20, gelombang + 22),
+              padding: EdgeInsets.fromLTRB(18, atas + 10, 18, gelombang + 14),
               child: child,
             ),
           ),
@@ -1739,8 +1778,8 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     return SafeArea(
       top: false,
       child: Container(
-        margin: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-        height: 70,
+        margin: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+        height: 62,
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(35),
@@ -1981,23 +2020,23 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                     menuAtas(),
                   ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 6),
                 SizedBox(
-                  height: 170,
+                  height: 140,
                   child: Stack(
                     alignment: Alignment.center,
                     children: [
                       Positioned(
                           left: 0,
                           bottom: 0,
-                          child: Sawi(ukuran: 84, layu: kering)),
+                          child: Sawi(ukuran: 70, layu: kering)),
                       Positioned(
                           right: 0,
                           bottom: 0,
-                          child: Sawi(ukuran: 84, layu: kering)),
+                          child: Sawi(ukuran: 70, layu: kering)),
                       SizedBox(
-                        width: 160,
-                        height: 160,
+                        width: 136,
+                        height: 136,
                         child: CustomPaint(
                           painter: CincinPutih(
                               persen == null ? 0.0 : persen / 100),
@@ -2009,7 +2048,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                                   TextSpan(
                                       text: persen == null ? '--' : '$persen',
                                       style: const TextStyle(
-                                          fontSize: 50,
+                                          fontSize: 42,
                                           height: 1,
                                           fontWeight: FontWeight.w800,
                                           color: Colors.white)),
@@ -2043,7 +2082,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 2, 20, 12),
+            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
             child: Row(
               children: [
                 tandaLangsung(),
@@ -2174,13 +2213,13 @@ class _HalamanUtamaState extends State<HalamanUtama> {
       String nilai, String sub, VoidCallback aksi) {
     return kartu(
       onTap: aksi,
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              kotakIkon(ikon, warna, ukuran: 36, latar: latar),
+              kotakIkon(ikon, warna, ukuran: 32, latar: latar),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(judul,
@@ -2193,7 +2232,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 8),
           Row(
             crossAxisAlignment: CrossAxisAlignment.baseline,
             textBaseline: TextBaseline.alphabetic,
@@ -2203,7 +2242,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                        fontSize: 22,
+                        fontSize: 20,
                         fontWeight: FontWeight.w800,
                         color: warnaTeks)),
               ),
@@ -2319,7 +2358,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   Widget tombolKendalikan() {
     return Container(
-      height: 58,
+      height: 50,
       decoration: BoxDecoration(
         gradient: const LinearGradient(
             colors: [Color(0xFF0E4D36), Color(0xFF1E8A55)]),
