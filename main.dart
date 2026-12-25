@@ -151,7 +151,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
   DateTime? waktuLaporanInternet;
 
   // Mode Contoh: data tiruan untuk presentasi, tanpa alat dan tanpa mobil
-  bool modeContoh = false;
+  final bool modeContoh = false; // Mode Contoh sudah dihapus dari aplikasi
   double persenContoh = 55;
   int contohKb = 30, contohAb = 40;
   final Map<String, dynamic> mobilContoh = {
@@ -200,7 +200,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   // Layar catat uji & ekspor
   final TextEditingController catatanUji = TextEditingController();
-  Set<String> eksporData = {'tanah', 'siram', 'air', 'uji'};
+  Set<String> eksporData = {'tanah', 'siram'};
   String eksporRentang = '7';
   bool eksporExcel = false;
 
@@ -617,7 +617,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
 
   void ubahModeContoh(bool aktif) {
     setState(() {
-      modeContoh = aktif;
       persenContoh = 55;
       sudahNotifKering = false;
     });
@@ -709,7 +708,10 @@ class _HalamanUtamaState extends State<HalamanUtama> {
       tirukanPerintah(jalur);
       return true;
     }
-    if (mobil == null) return false;
+    if (mobil == null) {
+      ingatkanNyalakanMobil();
+      return false;
+    }
     try {
       await ambilTeks('$alamatMobil$jalur')
           .timeout(const Duration(milliseconds: 1500));
@@ -717,6 +719,17 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     } catch (_) {
       return false;
     }
+  }
+
+  DateTime? waktuIngatMobil;
+
+  /// Tombol remote ditekan saat mobil belum tersambung (paling sering tiap 3 detik).
+  void ingatkanNyalakanMobil() {
+    final kini = DateTime.now();
+    final lalu = waktuIngatMobil;
+    if (lalu != null && kini.difference(lalu) < const Duration(seconds: 3)) return;
+    waktuIngatMobil = kini;
+    pesan('Mobil belum menyala. Nyalakan mobil dulu ya.');
   }
 
   void tirukanPerintah(String jalur) {
@@ -1065,8 +1078,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
   static const Map<String, String> namaData = {
     'tanah': 'Kelembapan tanah',
     'siram': 'Riwayat siram',
-    'air': 'Pemakaian air',
-    'uji': 'Catatan uji',
     'cuaca': 'Cuaca',
   };
 
@@ -2009,19 +2020,13 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                         ],
                       ),
                     ),
-                    if (modeContoh)
-                      GestureDetector(
-                        onTap: () => konfirmasi('Matikan Mode Contoh?',
-                            'Aplikasi kembali memakai data alat sungguhan.',
-                            () => ubahModeContoh(false)),
-                        child: pilContoh('Mode Contoh'),
-                      ),
                     const SizedBox(width: 8),
                     menuAtas(),
                   ],
                 ),
                 const SizedBox(height: 6),
                 SizedBox(
+                  width: double.infinity, // sawi di tepi kiri dan kanan, bukan di tengah
                   height: 140,
                   child: Stack(
                     alignment: Alignment.center,
@@ -2123,15 +2128,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                         Icons.water_drop_outlined,
                         warnaBiru,
                         const Color(0xFFDDF0FF),
-                        'Air hari ini',
-                        liter(airHariIni),
-                        airHariIni is! num
-                            ? 'belum ada'
-                            : sesiHariIni > 0
-                                ? '$sesiHariIni kali siram'
-                                : airHariIni == 0
-                                    ? 'belum siram'
-                                    : 'tercatat',
+                        'Siram hari ini',
+                        '$sesiHariIni',
+                        sesiHariIni > 0 ? 'kali siram' : 'belum siram',
                         () => pindahHalaman(3),
                       ),
                     ),
@@ -2278,8 +2277,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
           switch (v) {
             case 'alat':
               bukaAlatUji();
-            case 'contoh':
-              ubahModeContoh(!modeContoh);
             case 'muat':
               segarkan();
             case 'notif':
@@ -2299,9 +2296,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                 ]),
               );
           return [
-            satu('alat', Icons.tune, 'Alat dan Uji'),
-            satu('contoh', modeContoh ? Icons.toggle_on : Icons.toggle_off,
-                modeContoh ? 'Matikan Mode Contoh' : 'Mode Contoh'),
+            satu('alat', Icons.tune, 'Pengaturan alat'),
             satu('muat', Icons.refresh, 'Muat ulang'),
             satu('notif', Icons.notifications_active_outlined,
                 'Tes notifikasi'),
@@ -2559,6 +2554,8 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                 const SizedBox(height: 12),
                 if (modeContoh) ...[kartuGeserContoh(), const SizedBox(height: 12)],
                 kartuGrafikTanah(),
+                const SizedBox(height: 12),
+                kartuRiwayatHariIni(denganSiram: false),
                 const SizedBox(height: 12),
                 kartuLayarAlat(),
               ],
@@ -3225,7 +3222,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                         fontSize: 30,
                         fontWeight: FontWeight.w800,
                         color: Colors.white)),
-                Text('Pemakaian air dan riwayat siram',
+                Text('Riwayat penyiraman',
                     style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -3238,88 +3235,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: kartu(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(liter(airHariIni),
-                                style: const TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    color: warnaBiru)),
-                            const Text('Hari ini',
-                                style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: warnaTeks2)),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: kartu(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(hari.isEmpty ? '--' : liter(total7),
-                                style: const TextStyle(
-                                    fontSize: 26,
-                                    fontWeight: FontWeight.w800,
-                                    color: warnaTeks)),
-                            const Text('Total 7 hari',
-                                style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: warnaTeks2)),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                kartu(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      judulKartu('Air per hari (liter)',
-                          kanan: modeContoh ? tandaContohAbu() : null),
-                      const SizedBox(height: 14),
-                      SizedBox(
-                        height: 140,
-                        child: hari.isEmpty
-                            ? Center(
-                                child: Text(sumber,
-                                    textAlign: TextAlign.center,
-                                    style: const TextStyle(color: warnaTeks2)))
-                            : CustomPaint(
-                                size: Size.infinite,
-                                painter: GrafikBatang(
-                                  [for (final h in hari) h.$2],
-                                  [
-                                    for (final h in hari)
-                                      hariPendek[tanggalDariKodeLengkap(h.$1, kini)
-                                              .weekday -
-                                          1]
-                                  ],
-                                ),
-                              ),
-                      ),
-                      if (hari.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(sumber,
-                            style: const TextStyle(
-                                fontSize: 11.5, color: warnaTeks2)),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 12),
                 if (bat is num) ...[kartuBaterai(lap!), const SizedBox(height: 12)],
+                kartuRiwayatHariIni(),
+                const SizedBox(height: 12),
                 kartu(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -3355,6 +3273,124 @@ class _HalamanUtamaState extends State<HalamanUtama> {
               ],
             ),
           ),
+        ],
+      ),
+    );
+  }
+
+  // ---------- riwayat hari ini (jam siram dan jam kelembapan) ----------
+
+  bool riwayatHariIniLengkap = false;
+
+  /// Kelembapan hari ini, dirangkum agar tidak terlalu panjang: dicatat saat
+  /// status berubah (kering/aman), berubah 5% atau lebih, atau tiap 30 menit.
+  List<CatatanTanah> tanahHariIni() {
+    final kini = DateTime.now();
+    final hasil = <CatatanTanah>[];
+    for (final c in semuaDataTanah()) {
+      if (!samaHari(c.waktu, kini)) continue;
+      final akhir = hasil.isEmpty ? null : hasil.last;
+      if (akhir == null ||
+          c.kering != akhir.kering ||
+          (c.persen - akhir.persen).abs() >= 5 ||
+          c.waktu.difference(akhir.waktu) >= const Duration(minutes: 30)) {
+        hasil.add(c);
+      }
+    }
+    return hasil;
+  }
+
+  Widget barisRiwayat(
+      DateTime w, IconData ikon, Color warna, String judul, String label) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 50,
+            child: Text(jamTitik(w),
+                style: const TextStyle(
+                    fontSize: 14, fontWeight: FontWeight.w800, color: warnaTeks)),
+          ),
+          kotakIkon(ikon, warna, ukuran: 32),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(judul,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700)),
+          ),
+          pil(label,
+              latar: warna.withValues(alpha: 0.14), warna: warna, ukuran: 11),
+        ],
+      ),
+    );
+  }
+
+  /// Daftar kejadian hari ini, terbaru di atas.
+  /// denganSiram = false: hanya kelembapan tanah (halaman Tanah).
+  Widget kartuRiwayatHariIni({bool denganSiram = true}) {
+    final kini = DateTime.now();
+    final acara = <(DateTime, Widget)>[
+      for (final c in tanahHariIni())
+        (
+          c.waktu,
+          barisRiwayat(
+              c.waktu,
+              c.kering ? Icons.warning_amber_rounded : Icons.eco,
+              c.kering ? warnaMerah : warnaHijau,
+              'Kelembapan ${c.persen}%',
+              c.kering ? 'Kering' : 'Aman')
+        ),
+      if (denganSiram)
+        for (final s in daftarSesi())
+          if (s.mulai != null && samaHari(s.mulai!, kini))
+            (
+              s.mulai!,
+              barisRiwayat(s.mulai!, Icons.water_drop, warnaBiru,
+                  'Disiram ${lamaPendek(s.detik)}', 'Siram')
+            ),
+    ]..sort((a, b) => b.$1.compareTo(a.$1));
+    const batas = 8;
+    final tampil =
+        riwayatHariIniLengkap ? acara : acara.take(batas).toList();
+    return kartu(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          judulKartu(denganSiram ? 'Riwayat hari ini' : 'Kelembapan hari ini',
+              kanan: Text('${acara.length} catatan',
+                  style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: warnaTeks2))),
+          const SizedBox(height: 4),
+          if (acara.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Text(
+                denganSiram
+                    ? 'Belum ada catatan hari ini. Jam siram dan kelembapan tanah '
+                        'muncul di sini otomatis.'
+                    : 'Belum ada kiriman dari alat tanah hari ini.',
+                style: const TextStyle(color: warnaTeks2),
+              ),
+            )
+          else
+            for (int i = 0; i < tampil.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: Color(0xFFEEF2EA)),
+              tampil[i].$2,
+            ],
+          if (acara.length > batas)
+            Center(
+              child: TextButton(
+                onPressed: () => setState(
+                    () => riwayatHariIniLengkap = !riwayatHariIniLengkap),
+                child: Text(riwayatHariIniLengkap
+                    ? 'Tampilkan lebih sedikit'
+                    : 'Tampilkan semua (${acara.length})'),
+              ),
+            ),
         ],
       ),
     );
@@ -3460,7 +3496,8 @@ class _HalamanUtamaState extends State<HalamanUtama> {
   static const Color hijauRedup = Color(0xFFA8CFC1);
 
   Widget halamanRemote() {
-    final m = mobilAktif;
+    final putus = mobilAktif == null;
+    final m = mobilAktif ?? mobilKosong; // remote tetap tampil walau mobil mati
     return Container(
       decoration: const BoxDecoration(
         gradient: RadialGradient(
@@ -3491,9 +3528,8 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                 ],
               ),
               const SizedBox(height: 14),
-              if (m == null)
-                kartuMobilPutus()
-              else ...[
+              if (putus) ...[kartuNyalakanMobil(), const SizedBox(height: 12)],
+              ...[
                 kartuJarakPompa(m),
                 const SizedBox(height: 12),
                 kartuZona(m),
@@ -3514,8 +3550,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 12),
-                kartuTangki(),
                 const SizedBox(height: 12),
                 kartuKecepatan(m),
               ],
@@ -3558,6 +3592,68 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     );
   }
 
+  /// Isi remote saat mobil belum tersambung (angka kosong, semua mati).
+  static const Map<String, dynamic> mobilKosong = {
+    'distance': -1,
+    'pump': false,
+    'autoSpray': true,
+    'move': 'berhenti',
+    'speed': 115,
+    'minSpeed': 80,
+    'maxSpeed': 150,
+    'obstacle': false,
+    'slow': false,
+    'servo': 90,
+    'servoAuto': true,
+  };
+
+  /// Pemberitahuan kecil di atas remote: mobil belum menyala / belum terjangkau.
+  Widget kartuNyalakanMobil() {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+      decoration: BoxDecoration(
+        color: const Color(0xFFE5384B).withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: const Color(0xFFE5384B).withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.power_settings_new, color: Color(0xFFFF8A95), size: 30),
+          const SizedBox(width: 12),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Nyalakan mobil dulu',
+                    style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                SizedBox(height: 2),
+                Text(
+                    'Mobil belum tersambung. Nyalakan mobil, tunggu ±30 detik '
+                    'sampai tersambung ke WiFi rumah.',
+                    style: TextStyle(fontSize: 12, height: 1.35, color: hijauRedup)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          TextButton(
+            onPressed: periksaMobil,
+            style: TextButton.styleFrom(
+              foregroundColor: Colors.white,
+              backgroundColor: Colors.white.withValues(alpha: 0.12),
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12)),
+            ),
+            child: const Text('Coba lagi',
+                style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget kartuMobilPutus() {
     return kaca(
       padding: const EdgeInsets.all(22),
@@ -3579,22 +3675,14 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                   color: Colors.white)),
           const SizedBox(height: 6),
           const Text(
-            'Nyalakan mobil, lalu sambungkan HP ke WiFi rumah yang sama dengan '
-            'mobil, atau ke WiFi "Mobil-Pemupuk".',
+            'Nyalakan mobil dan pastikan HP tersambung ke WiFi rumah yang sama '
+            'dengan mobil. Bila WiFi rumah mati, mobil menyalakan WiFi cadangan '
+            '"Mobil-Pemupuk".',
             textAlign: TextAlign.center,
             style: TextStyle(height: 1.4, color: hijauRedup),
           ),
           const SizedBox(height: 16),
-          Row(
-            children: [
-              Expanded(
-                  child: pilihGelap('Coba lagi', true, periksaMobil)),
-              const SizedBox(width: 10),
-              Expanded(
-                  child: pilihGelap(
-                      'Coba Mode Contoh', false, () => ubahModeContoh(true))),
-            ],
-          ),
+          pilihGelap('Coba lagi', true, periksaMobil),
         ],
       ),
     );
@@ -4384,10 +4472,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          judulKecil('AIR 7 HARI'),
-                          isiKecil('Hari ini: ${liter(lap?['airHariIni'])}\n'
-                              'Total: ${hari.isEmpty ? '--' : liter(total7)}\n'
-                              'Sesi siram: ${sesi.length}'),
+                          judulKecil('PENYIRAMAN'),
+                          isiKecil('Sesi siram: ${sesi.length}\n'
+                              'Batas kering: < $batasKering%'),
                         ],
                       ),
                     ),
@@ -4539,34 +4626,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
   }
 
   Widget halamanAlatUji(BuildContext c) {
-    final uji = daftarUji;
-    return halamanAnak(c, 'Alat dan Uji', isi: [
-      Container(
-        padding: const EdgeInsets.fromLTRB(18, 14, 12, 14),
-        decoration: BoxDecoration(
-            color: const Color(0xFFFFF3D6),
-            borderRadius: BorderRadius.circular(22)),
-        child: Row(
-          children: [
-            const Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text('Mode Contoh',
-                      style:
-                          TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                  Text('Data tiruan untuk presentasi tanpa alat.',
-                      style: TextStyle(fontSize: 13, color: warnaTeks2)),
-                ],
-              ),
-            ),
-            Switch(
-                value: modeContoh,
-                activeTrackColor: warnaHijau,
-                onChanged: ubahModeContoh),
-          ],
-        ),
-      ),
+    return halamanAnak(c, 'Pengaturan alat', isi: [
       labelBagian('PENGATURAN SENSOR'),
       itemAlat(
         Icons.gps_fixed,
@@ -4592,27 +4652,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
         'Kering di bawah $batasKering%, aman mulai $batasAman%.',
         aksi: bukaBatas,
       ),
-      labelBagian('DATA PENGUJIAN'),
-      itemAlat(
-        Icons.radio_button_checked,
-        warnaBiru,
-        const Color(0xFFDDF0FF),
-        'Catat pengujian',
-        'Rekam satu sesi uji: kelembapan awal, akhir, lama semprot, air.',
-        lencana: ujiJalan != null
-            ? pil('1 uji berjalan',
-                latar: const Color(0xFFDDF0FF),
-                warna: const Color(0xFF1C6FA8),
-                ukuran: 11)
-            : uji.isNotEmpty
-                ? pil('${uji.length} uji tersimpan',
-                    latar: const Color(0xFFEEF2EA),
-                    warna: warnaTeks2,
-                    ukuran: 11)
-                : null,
-        aksi: bukaCatatUji,
-      ),
-      const SizedBox(height: 12),
+      labelBagian('DATA'),
       itemAlat(
         Icons.download_outlined,
         warnaUngu,
@@ -6024,26 +6064,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     b.writeln('- Batas kering: di bawah $batasKering%, aman lagi mulai $batasAman%');
     b.writeln();
 
-    final (lap, sumber) = laporanAktif;
-    b.writeln('*Pemakaian air*');
-    if (lap == null) {
-      b.writeln('- Belum ada laporan dari mobil');
-    } else {
-      final hariIni = lap['airHariIni'];
-      final total = lap['airTotal'];
-      if (hariIni is num) b.writeln('- Hari ini: ${hariIni.toStringAsFixed(2)} liter');
-      if (total is num) b.writeln('- Total: ${total.toStringAsFixed(2)} liter');
-      final hari = airTujuhHari(lap);
-      if (hari.isNotEmpty) {
-        b.writeln('- 7 hari terakhir:');
-        for (final (t, l) in hari) {
-          b.writeln('   ${tanggalDariKode(t)} : ${l.toStringAsFixed(2)} L');
-        }
-      }
-      b.writeln('- Sumber: $sumber');
-    }
-    b.writeln();
-
     final sesi = daftarSesi();
     if (sesi.isNotEmpty) {
       b.writeln('*Riwayat penyiraman*');
@@ -6111,17 +6131,13 @@ class _HalamanUtamaState extends State<HalamanUtama> {
       b.writeln('${sekarang.emoji} *Cuaca:* ${sekarang.keterangan}, '
           '${sekarang.suhu}\u00B0C');
     }
-    if (airHariIni is num) {
-      b.writeln('\u{1F4A7} *Air hari ini:* ${airHariIni.toStringAsFixed(2)} liter'
-          '${airTotal is num ? ' (total ${airTotal.toStringAsFixed(2)} L)' : ''}');
-    }
     if (sesi.isNotEmpty) {
       b.writeln('\u{1F697} *Penyiraman tercatat:* ${sesi.length} kali');
     }
     b.writeln('\u2705 *Kesimpulan:* ${k.jawaban}');
     b.writeln();
     b.writeln('Laporan lengkap berisi grafik kelembapan, prakiraan cuaca BMKG, '
-        'pemakaian air dan riwayat penyiraman ada di file PDF terlampir \u{1F4CE}');
+        'dan riwayat penyiraman ada di file PDF terlampir \u{1F4CE}');
     b.writeln();
     b.writeln('Terima kasih \u{1F60A}');
     b.write('_Dikirim otomatis dari aplikasi BU TANI_');
@@ -6422,12 +6438,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
               persen == null ? '--' : '$persen%',
               persen == null ? 'belum ada data' : tanahKering ? 'kering' : 'aman',
               persen != null && tanahKering ? pMerah : pHijau),
-          kotakAngka('AIR HARI INI',
-              airHariIni is num ? '${airHariIni.toStringAsFixed(2)} L' : '--',
-              'dari mobil penyiram', pBiru),
-          kotakAngka('TOTAL AIR',
-              airTotal is num ? '${airTotal.toStringAsFixed(2)} L' : '--',
-              'sejak dicatat', pBiru),
+          kotakAngka('PENYIRAMAN', '${sesi.length}x', 'sesi tercatat', pBiru),
+          kotakAngka('BATAS KERING', '$batasKering%',
+              'aman lagi mulai $batasAman%', pBiru),
           kotakAngka('CUACA',
               sekarang == null ? '--' : '${sekarang.suhu}\u00B0C',
               sekarang?.keterangan ?? 'belum tersedia', pHijauTua),
@@ -6499,18 +6512,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
         t('Saran: ${saranSiram(berikut).$1}', size: 9, warna: pHijauTua),
       ],
 
-      // ---- pemakaian air ----
-      judul('Pemakaian air 7 hari'),
-      if (hari.isNotEmpty) ...[
-        grafikAir(),
-        pw.SizedBox(height: 6),
-        t('Total 7 hari: ${hari.fold<double>(0, (a, e) => a + e.$2).toStringAsFixed(2)} liter. '
-            'Sumber: $sumberLap.'
-            '${debit is num ? ' Debit pompa: $debit mL/menit.' : ''}',
-            size: 9, warna: pAbu),
-      ] else
-        t(sumberLap, size: 10, warna: pAbu),
-
       // ---- riwayat penyiraman ----
       judul('Riwayat penyiraman'),
       if (sesi.isEmpty)
@@ -6532,32 +6533,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
           ],
           [0.5, 2.6, 1, 1.4, 1],
         ),
-
-      // ---- catatan pengujian ----
-      if (daftarUji.isNotEmpty) ...[
-        judul('Catatan pengujian'),
-        tabel(
-          ['Uji', 'Tanggal', 'Awal', 'Akhir', 'Lama semprot', 'Air', 'Catatan'],
-          [
-            for (final u in daftarUji)
-              [
-                '${u['no']}',
-                waktuMs(u['mulai']) == null
-                    ? '-'
-                    : '${waktuMs(u['mulai'])!.day}/${waktuMs(u['mulai'])!.month} '
-                        '${jamMenit(waktuMs(u['mulai'])!)}',
-                u['awal'] == null ? '-' : '${u['awal']}%',
-                u['akhir'] == null ? '-' : '${u['akhir']}%',
-                u['detik'] is num ? lamaSiram((u['detik'] as num).toInt()) : '-',
-                u['liter'] is num
-                    ? '${(u['liter'] as num).toStringAsFixed(2)} L'
-                    : '-',
-                '${u['catatan'] ?? ''}',
-              ],
-          ],
-          [0.5, 1.3, 0.7, 0.7, 1.2, 0.8, 1.8],
-        ),
-      ],
 
       // ---- keterangan sistem ----
       judul('Keterangan sistem'),
