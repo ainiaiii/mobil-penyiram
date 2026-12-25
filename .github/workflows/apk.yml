@@ -31,7 +31,7 @@ jobs:
           done
           # Ikon aplikasi BU TANI dari ikon.png dan ikon_depan.png
           flutter pub add dev:flutter_launcher_icons
-          printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "ikon.png"\n  adaptive_icon_background: "#0F9D8F"\n  adaptive_icon_foreground: "ikon_depan.png"\n' > flutter_launcher_icons.yaml
+          printf 'flutter_launcher_icons:\n  android: true\n  ios: false\n  image_path: "ikon.png"\n  adaptive_icon_background: "#138A64"\n  adaptive_icon_foreground: "ikon_depan.png"\n' > flutter_launcher_icons.yaml
           dart run flutter_launcher_icons
           MANIFEST=android/app/src/main/AndroidManifest.xml
           sed -i 's|<application|<uses-permission android:name="android.permission.INTERNET"/>\n    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>\n    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>\n    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>\n    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>\n    <application\n        android:usesCleartextTraffic="true"|' $MANIFEST
@@ -52,3 +52,89 @@ jobs:
         with:
           name: mobil-penyiram
           path: mobil_penyiram/build/app/outputs/flutter-apk/app-release.apk
+
+  # Memasang APK di HP Android virtual lalu memotret tiap halaman.
+  # Hasil foto: cabang "foto" di GitHub (github.com/<pemilik>/<repo>/tree/foto)
+  foto:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobil-penyiram
+          path: app
+      - name: Nyalakan KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Siapkan skrip foto
+        run: |
+          cat > foto.sh <<'SKRIP'
+          set -x
+          PAKET=com.pemupuk.mobil_penyiram
+          mkdir -p foto
+          potret() { sleep "${2:-3}"; adb exec-out screencap -p > "foto/$1.png"; }
+          # Mengetuk tulisan di layar (yang paling bawah bila ada beberapa)
+          ketuk() {
+            adb shell uiautomator dump /sdcard/u.xml >/dev/null 2>&1
+            adb pull /sdcard/u.xml u.xml >/dev/null 2>&1
+            XY=$(python3 - "$1" <<'PY'
+          import re, sys
+          kata = sys.argv[1]
+          xml = open('u.xml', encoding='utf-8', errors='replace').read()
+          hasil = []
+          for node in re.findall(r'<node [^>]*>', xml):
+              teks = ' '.join(re.findall(r'(?:text|content-desc)="([^"]*)"', node))
+              b = re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node)
+              if b and kata.lower() in teks.lower():
+                  x1, y1, x2, y2 = map(int, b.groups())
+                  hasil.append((y2, (x1 + x2) // 2, (y1 + y2) // 2, len(teks)))
+          if hasil:
+              hasil.sort(key=lambda h: (-h[0], h[3]))
+              print(hasil[0][1], hasil[0][2])
+          PY
+          )
+            [ -n "$XY" ] && adb shell input tap $XY
+          }
+          geser() { adb shell input swipe 540 1700 540 600 400; }
+          adb install -r app/app-release.apk
+          adb shell monkey -p $PAKET -c android.intent.category.LAUNCHER 1
+          potret 0_pembuka 2
+          sleep 10
+          ketuk "Allow"; ketuk "Izinkan"
+          potret 1_beranda 4
+          geser; potret 1b_beranda_bawah 2
+          ketuk "Tanah"; potret 2_tanah 3
+          geser; potret 2b_tanah_bawah 2
+          ketuk "Cuaca"; potret 3_cuaca 4
+          ketuk "Siram"; potret 4_siram 3
+          ketuk "Remote"; potret 5_remote 3
+          geser; potret 5b_remote_bawah 2
+          ketuk "Beranda"; sleep 2
+          ketuk "Laporan PDF"; potret 6_laporan 3
+          adb shell input keyevent 4; sleep 2
+          adb shell wm size > foto/ukuran_layar.txt
+          adb shell wm density >> foto/ukuran_layar.txt
+          adb logcat -d -t 400 '*:E' > foto/log_error.txt || true
+          SKRIP
+      - name: Potret di HP virtual
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_4
+          disable-animations: true
+          script: bash foto.sh
+      - name: Simpan foto ke cabang "foto"
+        if: always()
+        run: |
+          cd foto
+          git init -q
+          git checkout -q -b foto
+          git add .
+          git -c user.name=bu-tani-bot -c user.email=bot@users.noreply.github.com commit -qm "Foto aplikasi"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" foto
