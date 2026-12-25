@@ -4405,23 +4405,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
                 judulKecil('KETERANGAN ALAT'),
                 isiKecil('ESP32-C3 + sensor kelembapan tanah + OLED; mobil '
                     'penyiram ESP32 dengan pompa dan sensor ultrasonik.'),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    const Spacer(),
-                    Column(
-                      children: [
-                        const Text('Mengetahui,',
-                            style: TextStyle(fontSize: 11, color: warnaTeks2)),
-                        const SizedBox(height: 24),
-                        Container(width: 120, height: 1, color: warnaTeks2),
-                        const SizedBox(height: 3),
-                        const Text('Dosen Pembimbing',
-                            style: TextStyle(fontSize: 11, color: warnaTeks2)),
-                      ],
-                    ),
-                  ],
-                ),
                 const SizedBox(height: 10),
                 const Center(
                   child: Text('Ketuk untuk membuka PDF lengkap',
@@ -6591,32 +6574,6 @@ class _HalamanUtamaState extends State<HalamanUtama> {
       t('- Status saat laporan dibuat: internet ${internetAktif ? 'terhubung' : 'terputus'}, '
           'mobil ${mobil == null ? 'tidak terhubung' : 'terhubung'}.',
           size: 9),
-
-      // ---- tanda tangan ----
-      pw.SizedBox(height: 28),
-      pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
-        children: [
-          pw.Column(
-            children: [
-              t('Mengetahui,', size: 10),
-              t('Dosen Pembimbing,', size: 10),
-              pw.SizedBox(height: 46),
-              t('(.................................)', size: 10),
-            ],
-          ),
-          pw.Column(
-            children: [
-              t('Situbondo, ${kini.day} ${namaBulan[kini.month - 1]} ${kini.year}',
-                  size: 10),
-              t('Pelapor,', size: 10),
-              pw.SizedBox(height: 46),
-              t('(.................................)', size: 10),
-            ],
-          ),
-        ],
-      ),
     ];
 
     final dokumen = pw.Document(title: 'Laporan BU TANI', author: 'BU TANI');
