@@ -839,7 +839,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     HapticFeedback.mediumImpact();
     timerGerak?.cancel();
     arahTekan = null;
-    perintahMobil('/move?dir=stop');
+    // paksa=1: STOP juga membatalkan gerakan menghindar halangan
+    perintahMobil('/move?dir=stop&paksa=1');
+    perintahMobil('/otomatis?on=0');
     perintahMobil('/pump?state=off');
   }
 
@@ -3927,6 +3929,66 @@ class _HalamanUtamaState extends State<HalamanUtama> {
     );
   }
 
+  /// Jalan otomatis: mobil maju sendiri dan belok/putar saat ada halangan.
+  Widget kartuOtomatis(Map<String, dynamic> m) {
+    final aktif = m['otomatis'] == true;
+    final langkah = '${m['menghindar'] ?? ''}';
+    return kaca(
+      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: aktif
+                  ? const Color(0xFFBDEBCB)
+                  : Colors.white.withValues(alpha: 0.08),
+              borderRadius: BorderRadius.circular(13),
+            ),
+            child: Icon(Icons.smart_toy_outlined,
+                color: aktif ? warnaHijauTua : Colors.white),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Jalan otomatis',
+                    style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.white)),
+                const SizedBox(height: 2),
+                Text(
+                    !aktif
+                        ? 'Mobil jalan sendiri, belok saat ada halangan'
+                        : langkah.isNotEmpty
+                            ? 'Menghindar: $langkah'
+                            : 'Berjalan sendiri...',
+                    maxLines: 2,
+                    style: const TextStyle(
+                        fontSize: 12, height: 1.3, color: hijauRedup)),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 92,
+            child: pilihGelap(aktif ? 'Berhenti' : 'Mulai', aktif, () async {
+              HapticFeedback.mediumImpact();
+              final ok = await perintahMobil('/otomatis?on=${aktif ? 0 : 1}');
+              if (ok) {
+                detakRemote();
+                if (!aktif) pesan('Jalan otomatis dimulai. Tekan STOP untuk berhenti.');
+              }
+            }),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget kartuPompa(Map<String, dynamic> m) {
     final pompa = m['pump'] == true;
     final otomatis = m['autoSpray'] == true;
@@ -4013,7 +4075,7 @@ class _HalamanUtamaState extends State<HalamanUtama> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Servo sensor',
+          const Text('Servo sensor jarak',
               style: TextStyle(
                   fontSize: 13, fontWeight: FontWeight.w600, color: hijauKabur)),
           const SizedBox(height: 8),
@@ -6543,6 +6605,9 @@ class _HalamanUtamaState extends State<HalamanUtama> {
           size: 9),
       t('- Mobil penyiram: ESP32, pompa air menyemprot kanan-kiri saat mobil '
           'berjalan, berhenti otomatis bila ada halangan (sensor ultrasonik).',
+          size: 9),
+      t('- Sensor ultrasonik dipasang di atas servo yang menoleh kiri, tengah, '
+          'dan kanan untuk mencari halangan di depan mobil.',
           size: 9),
       t('- Cuaca: prakiraan resmi BMKG (api.bmkg.go.id), diperbarui tiap 30 menit.',
           size: 9),
